@@ -1,10 +1,11 @@
 # SATE 6 Classic Track - DARPA CGC test suite
 
 This file contains an (ongoing) report about cases of undefined behavior and
-deviations from the ISO C standard found in the DARPA CGC test suite as part
-of the SATE 6 Classic Track.
+deviations from the ISO C standard found in the
+[DARPA CGC corpus](www.lungetech.com/cgc-corpus/) as part
+of the [SATE 6 Classic Track](https://samate.nist.gov/SATE6ClassicTrack.html).
 
-These issues have been found with Frama-C/Eva and manual inspection to propose
+These issues have been found with Frama-C/Eva, and manual inspection to propose
 patches for the code in some cases.
 
 The issues were separated in the following categories:
@@ -44,7 +45,7 @@ The issues were separated in the following categories:
 
 **Note:** due to the large amount of test cases and manual effort required to
 analyze them, this report is not definitive. New cases may be periodically
-added to this list.
+added to this report.
 
 
 # Syntactic issues
@@ -68,14 +69,14 @@ added to this list.
 
 # Unintentional undefined behavior in challenges
 
-`challenges/XStore/src/service.c`:
+#### `challenges/XStore/src/service.c`
 
 In function `handle_delete`, the following suspect code is present:
 
 ```
 void handle_delete(size_t size) {
 
-Undefined behavior in the "glue" code        ...
+        ...
 
         free_object(data);
 
@@ -100,55 +101,54 @@ read from a dangling pointer, which could work in practice (since it has just
 been deallocated) but constitutes undefined behavior.
 
 
-`challenges/EternalPass/src/service.c`:
+#### `challenges/EternalPass/src/service.c`
 
-- `totalLen` is declared in the stack, but not initialized before use,
-  in `total_len += len;`. This is a UB, and `totalLen` is likely to contain
-  a garbage value.
-
-
-`challenges/CNMP/src/joke.c:82`:
-
-- `jokedb->count` is read without having been initialized
-  (`jokedb` is a stack variable local to `main`).
-  This is a UB, and count is likely to contain a garbage value.
+`totalLen` is declared in the stack, but not initialized before use,
+in `total_len += len;`. This is a UB, and `totalLen` is likely to contain
+a garbage value.
 
 
-`challenges/WhackJack/src/service.c:38`:
+#### `challenges/CNMP/src/joke.c:82`
 
-- Local array `playerInfoType players[8]` leaves its elements uninitialized,
-  then function `add_player` tests the first element of array `player_name`
-  (before any initialization).
-
-
-`challenges/CGC_Image_Parser/src/fpai_image_data.c:244`:
-
-- In function `cgc_fpai_read_nbits`, local variable `bits` is and-ed without
-  having been initialized: `bits &= 0`.
+`jokedb->count` is read without having been initialized
+(`jokedb` is a stack variable local to `main`).
+This is a UB, and `count` is likely to contain a garbage value.
 
 
-`challenges/WhackJack/src/algorithms.c:144`:
+#### `challenges/WhackJack/src/service.c:38`
 
-- Local variable `hard` is declared without initializer; a loop with a
-  conditional branch optionally initializes it to 0, then it is tested.
-  If the variable has not been set during the loop, the access is UB.
-
-- Fixing it (by initializing `hard = 1`) reveals another issue,
-  later in the code.
+Local array `playerInfoType players[8]` leaves its elements uninitialized,
+then function `add_player` tests the first element of array `player_name`
+(before any initialization).
 
 
-`challenges/WhackJack/src/player.c:40`:
+#### `challenges/CGC_Image_Parser/src/fpai_image_data.c:244`
 
-- An interesting issue in the following piece of code:
+In function `cgc_fpai_read_nbits`, local variable `bits` is and-ed without
+having been initialized: `bits &= 0`.
 
 
-        int i = 0;
-        while (playerList[i].player_name[0] != 0 && i < MAX_PLAYERS)
-            ++i;
-        if (i == MAX_PLAYERS) {
-            cgc_printf("Too many players\n");
-            return -1;
-        }
+#### `challenges/WhackJack/src/algorithms.c:144`
+
+Local variable `hard` is declared without initializer; a loop with a
+conditional branch optionally initializes it to 0, then it is tested.
+If the variable has not been set during the loop, the access is UB.
+
+Fixing it (by initializing `hard = 1`) reveals another issue,
+later in the code.
+
+
+#### `challenges/WhackJack/src/player.c:40`
+
+An interesting issue in the following piece of code:
+
+    int i = 0;
+    while (playerList[i].player_name[0] != 0 && i < MAX_PLAYERS)
+        ++i;
+    if (i == MAX_PLAYERS) {
+        cgc_printf("Too many players\n");
+        return -1;
+    }
 
 The playerList array contains 8 (== MAX_PLAYERS) elements.
 
@@ -160,7 +160,7 @@ This is visible in Frama-C thanks to the Red Alarms panel, since otherwise only
 a yellow alarm is emitted, due to the 7 first iterations being ok.
 
 
-`challenges/WordCompletion/src/main.c:199`, function `cgc_init`:
+#### `challenges/WordCompletion/src/main.c:199`, function `cgc_init`
 
 There is a non-conforming initialization of each byte in a memory page,
 after the `cgc_gWords` array is allocated. The array is allocated to its
@@ -172,19 +172,19 @@ However, since this memory region has never been explicitly allocated,
 such accesses lead to undefined behavior.
 
 
-`challenges/NarfRPN/src/rpncalc.c:679`, function `cgc_push`:
+#### `challenges/NarfRPN/src/rpncalc.c:679`, function `cgc_push`
 
 There is a signed overflow on a left shift (`(0xff << 24)`) which seems
 unintentional.
 
 
-`challenges/anagram_game/src/io.c:75`, function `cgc_write_int`:
+#### `challenges/anagram_game/src/io.c:75`, function `cgc_write_int`
 
 In the loop, when `bytes` is 0, the code performs a right shift of a
 negative amount, which is UB.
 
 
-- `challenges/ShoutCTF/src/service.c:478`, function `cgc_handle_view_challenge_detail`:
+#### `challenges/ShoutCTF/src/service.c:478`, function `cgc_handle_view_challenge_detail`
 
 There are two `goto fail` in the code, one of which does not initialize
 variable `err`, which is accessed while printing an error message in the
@@ -202,7 +202,7 @@ This requires moving the declaration of `error_t err` a few lines above its
 current location.
 
 
-- `challenges/Estadio/src/handler.c:62`, function `HANDLER(rand)`:
+#### `challenges/Estadio/src/handler.c:62`, function `HANDLER(rand)`
 
 (Unconfirmed: possibly a false positive due to instrumentation used to run
 Frama-C.)
@@ -212,7 +212,8 @@ of the function. The call to `cgc_free_frame(payload)` deallocates the
 `value` field. The following call to `cgc_deallocate` thus performs a
 double free of `payload`.
 
-- `challenges/hawaii_sets/src/service.c:162`, function `cgc_copy_element`:
+
+#### `challenges/hawaii_sets/src/service.c:162`, function `cgc_copy_element`
 
 This function allocates memory for a `psetElement`, which is pointer to a
 `struct setElement`, defined as:
@@ -235,7 +236,7 @@ instead of a `psetElement`, to ensure that both fields have their memory
 allocated.
 
 
-- `challenges/Facilities_Access_Control_System/src/device.c:269`, function `cgc_GrantAccess`:
+#### `challenges/Facilities_Access_Control_System/src/device.c:269`, function `cgc_GrantAccess`
 
 (This could be related to the intentional bug present in the code, but the
 description in `README.md` mentions a different function).
@@ -250,7 +251,8 @@ which could lead to an out-of-bounds access, since `cgc_Users` has size 128:
         return(0);
     }
 
-- `challenges/Multi_Arena_Pursuit_Simulator/src/map.c:57`, function `cgc_newMap`:
+
+#### `challenges/Multi_Arena_Pursuit_Simulator/src/map.c:57`, function `cgc_newMap`
 
 There is a mismatch (related to a off-by-one error) between the memory
 allocated for maps and their usage. In the following code, both `xWidth` and
@@ -269,7 +271,7 @@ but the loops iterate over 4 elements, triggering undefined behavior:
 Allocating `(xWidth+1) * (yWidth+1) * sizeof(unsigned int))` bytes fixes it.
 
 
-`challenges/Multicast_Chat_Server/src/subscription.c:205`, function `cgc_newChannel`:
+#### `challenges/Multicast_Chat_Server/src/subscription.c:205`, function `cgc_newChannel`
 
 The following part of the function allocates insufficient memory for the string
 (forgetting the terminating `\0` character), meaning that the `strcpy` at the
@@ -287,7 +289,7 @@ For instance, the code is called with `name` pointing to `"FLAG"`, so only 4
 bytes are allocated, instead of 5.
 
 
-`challenges/Pattern_Finder/src/search_machine.c:143`, function `cgc_FindMatches`:
+#### `challenges/Pattern_Finder/src/search_machine.c:143`, function `cgc_FindMatches`
 
 There is a missing branch in this function: a local variable `Matches` is
 declared and initialized to `NULL`, and then only referenced as the source
@@ -307,7 +309,8 @@ present in the code: copy the data in `Matches` to `NewMatches`, then `free`
 Besides the "accidental UB" cases above, there is at least one case of a
 deliberate UB, which is problematic for Frama-C.
 
-`challenges/TAINTEDLOVE/src/service.c:299`:
+
+#### `challenges/TAINTEDLOVE/src/service.c:299`
 
     // Constify via float
     float infinity = 1.0 / 0.0;
@@ -320,7 +323,7 @@ non-zero results in either infinity or NaN; casting that to an integer value
 always results in undefined behavior.
 
 
-`challenges/Character_Statistics/src/charstats.c`:
+#### `challenges/Character_Statistics/src/charstats.c`
 
 Manipulates hardcoded addresses to memory zones which were not allocated, to
 more easily trigger intended segmentation faults. This prevents Frama-C from
@@ -328,7 +331,7 @@ analyzing the program, since it assumes the strict C semantics from the
 standard.
 
 
-## Possible undefined behavior due to absence of checks
+# Possible undefined behavior due to absence of checks
 
 In some cases, undefined behavior seems *possible* in the code, due to absence
 of defensive programming. There is no guarantee that any given execution will
@@ -336,7 +339,8 @@ reach it, but good programming practice should perform extra checks to avoid
 it. Such checks are also very helpful for analysis tools to rule out such
 possibilities.
 
-`challenges/Griswold` (several files):
+
+#### `challenges/Griswold` (several files)
 
 The comments of many functions, for instance in `assemble.c`, state that they
 may return `NULL` in case of elements not found. However, their callers never
