@@ -56,6 +56,7 @@ added to this report.
 - `challenges/Corinth/lib/cgc_protocol.h`: prototype for function
   `cgc_protocol_with_recv_frame` uses Clang's *blocks* extension,
   which is non-portable.
+  The same also happens with the `Query_Calculator` challenge.
 
 - `challenges/ShoutCTF/src/service.c:478`, function `main`:
   The following expression performs arithmetic on a pointer to void, which
@@ -65,6 +66,24 @@ added to this report.
 
   Replacing `void *` with `char *` in the code should not change its behavior
   (since it is later cast into `unsigned int *` anyway).
+
+
+- `challenges/middleware_handshake/src/cgc_modes.h`:
+  This program defines, in `cgc_modes.h`, a type `mode_t` which is a `struct`
+  with several fields. There is an unfortunate collision with the `mode_t`
+  type defined in POSIX, which is defined in `sys/types.h` and included by
+  several other headers. Renaming this type to `cgc_mode_t` or some other name
+  is sufficient to avoid possible collisions.
+
+- `challenges/middleware_handshake/r_lcg.c` and
+  `challenges/middleware_handshake/r_system.c`:
+  There are two incoherences in the renaming of global variables `cgc_lcg_rng`
+  and `cgc_system_rng`: they have been renamed in the files which define and
+  initialize them, but not in `rng.c`, which declares and uses them.
+  Comparing the code with the original samples confirms that both had the
+  same name. Otherwise, the program will try to dereference null pointers when
+  using them (the variables in `rng.c` will be zero-initialized by default),
+  leading to undefined behavior.
 
 
 # Unintentional undefined behavior in challenges
@@ -304,6 +323,126 @@ present in the code: copy the data in `Matches` to `NewMatches`, then `free`
 `Matches`, before updating it to the newly allocated zone.
 
 
+#### `challenges/Document_Rendering_Engine/src/service.c:1279`, function `cgc_initMacros`
+
+Function `cgc_initMacros(Macro** macro_ptr)` dereferences the `macro_ptr`
+pointer. It points to `macros`, a local variable in the caller which has not
+been initialized, thus triggering undefined behavior. Initializing `macros` to
+`NULL` should avoid the issue.
+
+
+#### `challenges/router_simulator/src/main.c:596`, function `cmd_query_route`
+
+The expression `1 << 31` overflows on machines with 32-bit integers.
+The same happens in function `route_bit`, and similar situations in other
+functions. In most cases, replacing `1` with `1U`, to ensure the operations
+are performed on unsigned integers, avoids the problem.
+
+
+#### `challenges/router_simulator/src/main.c:138`, function `mask_to_length`
+
+This function relies on undefined behavior to work. For completeness, we
+present below the entire code of the function:
+
+```
+static int mask_to_length(unsigned int mask)
+{
+    int length;
+    if (mask == 0)
+        return 0;
+    if (mask == 0xFFFFFFFF)
+        return 32;
+    for (length = 0; length <= 32; length++)
+        if (0xFFFFFFFF << (32 - length) == mask)
+            break;
+    return length;
+}
+```
+
+The undefined behavior happens inside the loop, as soon as the `if` is reached:
+
+```
+    if (0xFFFFFFFF << (32 - length) == mask)
+        break;
+```
+
+By reading the code of the function, we assume the following intention:
+it is supposed to return the length, from left to right, of the number of bits
+set to 1 in `mask`. Valid masks consist exclusively of 1's followed by 0's.
+Therefore, there are 33 valid values (0x00000000, 0x80000000, 0xC0000000, etc.)
+and all other values are invalid, in which case the function returns 33.
+
+However, for the code to work, it requires that, whenever a number is
+left-shifted, higher-order bits are discarded and lower-order bits are replaced
+with 0. For instance, given as input the mask `0xFFFFFFFE`, the 32nd loop
+iteration will test `0xFFFFFFFF << (32 - 31)`, which is `0xFFFFFFFF << 1`,
+which is, according to the *intended* logic, `0xFFFFFFE`. This is equal to the
+provided mask, therefore we exit the loop and return 31.
+
+Unfortunately, C99 does not provide such a portable shift operator with the
+desired behavior; the result is that, when compiling the code with a modern GCC,
+it is capable of statically inferring that `0xFFFFFFFF << (32 - length)`
+results in undefined behavior for *all* values of `length`, and therefore
+decides to simply return `true`, making the function return 0 for every value
+of `mask` except `0xFFFFFFFF`, which is handled before the loop.
+
+Here, reverse engineering the function behavior (since it is undocumented) is
+relatively easy, but it cannot be reliably done via testing, since each
+compiler may decide on a different behavior: even exhaustive testing of the
+2<sup>32</sup> possible values may lead to erroneous results, because the test
+oracle may vary depending on the compilation flags and on the compiler version.
+
+Here is a modified version of the function which does not trigger undefined
+behavior:
+
+```
+int ub_free_mask_to_length(unsigned int mask) {
+  int length;
+  if (mask == 0) return 0;
+  if (mask == 0xFFFFFFFF) return 32;
+  for (length = 1; length < 32; length++)
+    if (~((1U << (32 - length))-1) == mask)
+      break;
+  return length >= 32 ? 33 : length;
+}
+```
+
+It is not so clear to read, but it only performs shifts smaller than 32,
+and the value never overflows. A subtraction followed by a bitwise negation
+produce the required mask pattern.
+
+Similar patches are necessary in other parts of the code; for instance,
+functions `route_mask`, `cmd_add_route` and `cmd_query_route` also rely on the
+same style of left shifts that always overflow.
+
+
+#### `challenges/middleware_handshake/src/c_faith.c:90`, function `fK`
+
+Another case of a left shift which overflows, due to the fact that `f0` has
+type `unit8_t`, and therefore in the expression `f0 << 24` it is promoted to
+*signed* `int` and not `unsigned int`. Adding a cast to `unsigned` is
+sufficient to prevent the UB:
+
+    return ((unsigned)f0 << 24) | (f1 << 16) | (f2 << 8) | f3;
+
+
+#### `challenges/middleware_handshake/src/bn.c:122`, function `cgc_bn_from_bytes`
+
+Same situation as the previous one:
+
+    x |= bytes[i-1] << 24;
+
+`bytes` has type `char *`, promoted to `int`, leading to possible overflow.
+Casting `bytes[i-1]` to `unsigned` once again prevents UB from happening.
+
+Another very similar situation happens in `bn.c:80`, function `cgc_bn_length`:
+
+    if (d & (1 << (i - 1)))
+
+Here, the first 1 forces type `int` for the shift expression, leading to UB
+when `i == 32`. Adding a `U` suffix to the constant prevents UB from happening.
+
+
 # Intentional undefined behavior
 
 Besides the "accidental UB" cases above, there is at least one case of a
@@ -348,6 +487,11 @@ check for this possibility. One of the intended vulnerabilities in the code
 does mention dereferencing of null pointers, which might explain why no checks
 are present. However, it's not clear if all such checks are related to it, or
 if some of them were forgotten.
+
+#### `challenges/Pipelined/cb_1/src/service.c`
+
+`cgc_get_function_by_position` may return -1 if the service is not found, but
+the caller never checks for this possibility, using the index directly.
 
 
 # Undefined behavior in the "glue" code
