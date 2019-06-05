@@ -2,11 +2,13 @@
 
 This file contains an (ongoing) report about cases of undefined behavior and
 deviations from the ISO C standard found in the
-[DARPA CGC corpus](www.lungetech.com/cgc-corpus/) as part
+[DARPA CGC corpus](https://www.lungetech.com/cgc-corpus/) as part
 of the [SATE 6 Classic Track](https://samate.nist.gov/SATE6ClassicTrack.html).
 
 These issues have been found with Frama-C/Eva, and manual inspection to propose
 patches for the code in some cases.
+
+**Update: The bugs reported here will be progressively reported upstream, to TrailOfBits, with proposed patches.**
 
 The issues were separated in the following categories:
 
